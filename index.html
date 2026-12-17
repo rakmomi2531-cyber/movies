@@ -195,13 +195,18 @@ async function admin(){
   var ye=el("input",{placeholder:t("year"),type:"number"});
   var ur=el("input",{placeholder:t("url")});
   var po=el("input",{placeholder:t("poster")});
+  var pf=el("input",{type:"file",accept:"image/*"});
+  var pl=el("div",{class:"msg"},"পোস্টার ছবি বেছে নিন / Choose poster image:");
   var sv=el("button",null,t("add"));var am=el("div",{class:"msg"});
   sv.onclick=async function(){
     if(!ti.value.trim()||!isUrl(ur.value)){am.textContent=t("needFields");return}
-    var r=await db.from("movies").insert({title:ti.value.trim(),category:ca.value,year:ye.value?+ye.value:null,youtube_url:ur.value.trim(),poster_url:po.value.trim()||null,country:co.value});
+    am.textContent="...";
+    var up=await upPoster(pf.files[0]);
+    if(up.err){am.textContent=t("saveErr")+up.err;return}
+    var r=await db.from("movies").insert({title:ti.value.trim(),category:ca.value,year:ye.value?+ye.value:null,youtube_url:ur.value.trim(),poster_url:up.url||po.value.trim()||null,country:co.value});
     if(r.error){am.textContent=t("saveErr")+r.error.message}else{loaded=null;admin()}
   };
-  add.append(el("h3",null,t("newMovie")),ti,ca,co,ye,ur,po,sv,am);
+  add.append(el("h3",null,t("newMovie")),ti,ca,co,ye,ur,po,pl,pf,sv,am);
 
   var ads=el("div",{class:"box"});
   var at=el("textarea",{rows:"4",placeholder:t("adTop")});
@@ -230,10 +235,31 @@ async function admin(){
     var row=el("div",{class:"row"});row.appendChild(el("span",null,m.title));
     var d=el("button",{class:"red"},t("del"));
     d.onclick=async function(){if(confirm(t("delAsk"))){await db.from("movies").delete().eq("id",m.id);loaded=null;admin()}};
-    row.appendChild(d);list.appendChild(row);
+    var cp=el("button",null,"ছবি বদলান / Change photo");
+    var cf=el("input",{type:"file",accept:"image/*"});cf.style.display="none";
+    cp.onclick=function(){cf.click()};
+    cf.onchange=async function(){
+      if(!cf.files[0])return;cp.textContent="...";
+      var up=await upPoster(cf.files[0]);
+      if(up.err){cp.textContent="ভুল: "+up.err;return}
+      var r2=await db.from("movies").update({poster_url:up.url}).eq("id",m.id);
+      if(r2.error){cp.textContent="ভুল: "+r2.error.message}else{cp.textContent="✔ হয়েছে / Done";loaded=null}
+    };
+    row.append(cp,cf,d);list.appendChild(row);
   });
   var lo=el("button",null,t("logout"));lo.onclick=async function(){await db.auth.signOut();admin()};
   view.append(add,ads,list,lo);
+}
+
+
+async function upPoster(file){
+  if(!file)return {url:null};
+  if(file.size>2000000)return {err:"ছবি ২ MB এর বেশি / Image is over 2 MB"};
+  var ext=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"")||"jpg";
+  var path=Date.now()+"-"+Math.random().toString(36).slice(2,8)+"."+ext;
+  var u=await db.storage.from("posters").upload(path,file,{contentType:file.type||"image/jpeg"});
+  if(u.error)return {err:u.error.message};
+  return {url:db.storage.from("posters").getPublicUrl(path).data.publicUrl};
 }
 
 function route(){location.hash==="#admin"?admin():home()}
